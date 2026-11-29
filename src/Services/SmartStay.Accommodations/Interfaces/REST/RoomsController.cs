@@ -151,6 +151,9 @@ public class RoomsController(
         }
 
         var basePath = room.TourPath.TrimEnd('/');
+        const string manifestFile = "/manifest.json";
+        if (basePath.EndsWith(manifestFile, StringComparison.OrdinalIgnoreCase))
+            basePath = basePath[..^manifestFile.Length];
         var manifest = new RoomTourManifest(
             RoomId: room.Id,
             StartNodeId: "entry",
