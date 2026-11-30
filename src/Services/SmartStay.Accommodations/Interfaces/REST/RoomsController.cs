@@ -58,7 +58,7 @@ public class RoomsController(
                 Amenities: r.Amenities ?? [],
                 AreaM2: preview?.AreaM2,
                 BedSummary: preview?.BedSummary,
-                HasVr: !string.IsNullOrWhiteSpace(r.Layout)
+                HasVr: preview?.IsValid == true
             );
         });
 
@@ -138,22 +138,34 @@ public class RoomsController(
     }
 
     [HttpGet("{roomId:int}/tour")]
+    [HttpGet("/tours/room-{roomId:int}/manifest.json")]
     [AllowAnonymous]
     [SwaggerOperation(Summary = "Get 360 degree virtual tour manifest for a room", OperationId = "GetRoomTour")]
     [SwaggerResponse(StatusCodes.Status200OK, "Virtual tour manifest.", typeof(RoomTourManifest))]
     [SwaggerResponse(StatusCodes.Status404NotFound, "No virtual tour available for this room.")]
-    public async Task<IActionResult> GetRoomTour(int roomId)
+    public async Task<IActionResult> GetRoomTour(int roomId, [FromServices] IWebHostEnvironment hosting)
     {
         var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
-        if (room is null || string.IsNullOrWhiteSpace(room.TourPath))
+        if (room is null)
+            return NotFound(new { message = $"Room {roomId} was not found." });
+
+        var basePath = room.TourPath?.TrimEnd('/');
+        const string manifestFile = "/manifest.json";
+        if (basePath?.EndsWith(manifestFile, StringComparison.OrdinalIgnoreCase) == true)
+            basePath = basePath[..^manifestFile.Length];
+
+        var missingAssets = basePath?.StartsWith("/tours/", StringComparison.Ordinal) == true &&
+            (!hosting.WebRootFileProvider.GetFileInfo(basePath + "/entry.jpg").Exists ||
+             !hosting.WebRootFileProvider.GetFileInfo(basePath + "/window.jpg").Exists);
+        if (string.IsNullOrWhiteSpace(basePath) || missingAssets)
         {
-            return NotFound(new { message = $"No virtual 360 tour available for room {roomId}." });
+            var layout = RoomLayoutValidator.Deserialize(room.Layout);
+            if (layout is null || !RoomLayoutValidator.Validate(layout).IsValid)
+                return NotFound(new { message = $"No valid layout or panorama is available for room {roomId}." });
+
+            return Ok(RoomTourAssembler.FromScene(RoomVrSceneAssembler.ToVrScene(room)));
         }
 
-        var basePath = room.TourPath.TrimEnd('/');
-        const string manifestFile = "/manifest.json";
-        if (basePath.EndsWith(manifestFile, StringComparison.OrdinalIgnoreCase))
-            basePath = basePath[..^manifestFile.Length];
         var manifest = new RoomTourManifest(
             RoomId: room.Id,
             StartNodeId: "entry",

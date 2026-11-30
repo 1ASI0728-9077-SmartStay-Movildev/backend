@@ -14,9 +14,10 @@ public sealed record TourLink(
 /// </summary>
 public sealed record TourNode(
     string Id,
-    string Panorama,
+    string? Panorama,
     string Name,
-    IReadOnlyList<TourLink> Links
+    IReadOnlyList<TourLink> Links,
+    RoomVrSpawn? Viewpoint = null
 );
 
 /// <summary>
@@ -25,5 +26,6 @@ public sealed record TourNode(
 public sealed record RoomTourManifest(
     int RoomId,
     string StartNodeId,
-    IReadOnlyList<TourNode> Nodes
+    IReadOnlyList<TourNode> Nodes,
+    string? Source = null
 );
