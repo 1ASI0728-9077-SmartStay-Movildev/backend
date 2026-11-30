@@ -35,7 +35,6 @@ public partial class Room
         Currency = string.IsNullOrWhiteSpace(command.Currency) ? "USD" : command.Currency;
         IsBookable = command.IsBookable;
         TourPath = command.TourPath;
-        Layout = string.Empty;
     }
     
     /// <summary>
