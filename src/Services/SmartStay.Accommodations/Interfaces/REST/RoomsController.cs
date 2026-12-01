@@ -24,7 +24,8 @@ namespace SmartStay.Accommodations.Interfaces.REST;
 [SwaggerTag("Available Room Endpoints")]
 public class RoomsController(
     IRoomCommandService roomCommandService,
-    IRoomQueryService roomQueryService) : ControllerBase
+    IRoomQueryService roomQueryService,
+    IWebHostEnvironment hosting) : ControllerBase
 {
     [HttpGet("search")]
     [AllowAnonymous]
@@ -54,7 +55,8 @@ public class RoomsController(
                 Currency: r.Currency,
                 Capacity: r.Capacity,
                 IsBookable: r.IsBookable,
-                TourPath: r.TourPath,
+                TourPath: RoomExplorationValidator.Deserialize(r.Exploration)?.Nodes?.FirstOrDefault()?.Panorama is not null
+                    ? $"/tours/room-{r.Id}/manifest.json" : r.TourPath,
                 Amenities: r.Amenities ?? [],
                 AreaM2: preview?.AreaM2,
                 BedSummary: preview?.BedSummary,
@@ -107,35 +109,109 @@ public class RoomsController(
         var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
         if (room is null) return NotFound();
 
+        if (!CanManage(room.HotelId)) return StatusCode(StatusCodes.Status403Forbidden);
         var preview = RoomLayoutValidator.Validate(layout);
         if (!preview.IsValid)
         {
             return BadRequest(new { errors = preview.Errors });
         }
 
-        var saved = await roomCommandService.Handle(new UpdateRoomLayoutCommand(roomId, RoomLayoutValidator.Serialize(layout)));
-        if (saved is null) return NotFound();
+        var config = RoomExplorationValidator.Deserialize(room.Exploration);
+        var scene = RoomVrSceneAssembler.ToVrScene(room.Id, layout, preview, config);
+        var errors = RoomExplorationValidator.Validate(scene, config, AssetExists);
+        if (errors.Count > 0) return BadRequest(new { errors });
+
+        try
+        {
+            if (await SaveExploration(roomId, room.ExplorationRevision, layout, config) is null) return NotFound();
+        }
+        catch (RoomExplorationConflictException) { return Conflict(new { message = "Vuelve a cargar la habitación." }); }
 
         return Ok(new { roomId, areaM2 = preview.AreaM2, guestCapacity = preview.GuestCapacity, bedSummary = preview.BedSummary, layout });
     }
 
     [HttpGet("{roomId:int}/vr")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 60)]
     [SwaggerOperation(Summary = "Get the VR scene manifest for a room layout", OperationId = "GetRoomVrScene")]
     [SwaggerResponse(StatusCodes.Status200OK, "VR scene manifest generated from the saved room layout.", typeof(RoomVrSceneResponse))]
     [SwaggerResponse(StatusCodes.Status404NotFound, "Room or saved layout not found.")]
     public async Task<IActionResult> GetRoomVr(int roomId)
     {
         var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
-        if (room is null || string.IsNullOrWhiteSpace(room.Layout))
-        {
-            return NotFound(new { message = $"No hay un layout guardado para la habitación {roomId}." });
-        }
+        if (room is null) return NotFound();
+        var layout = RoomLayoutValidator.Deserialize(room.Layout);
+        var preview = layout is null ? null : RoomLayoutValidator.Validate(layout);
+        if (preview?.IsValid != true)
+            return NotFound(new { message = $"No hay un layout válido guardado para la habitación {roomId}." });
 
-        var response = RoomVrSceneAssembler.ToVrScene(room);
-        return Ok(response);
+        return Ok(RoomVrSceneAssembler.ToVrScene(room.Id, layout!, preview, RoomExplorationValidator.Deserialize(room.Exploration)));
     }
+
+    [HttpGet("{roomId:int}/exploration")]
+    [AccommodationsAuthorize(UserRoles.Admin, UserRoles.ChainAdmin)]
+    [SwaggerOperation(Summary = "Get the stored room exploration configuration and revision")]
+    [SwaggerResponse(200, "Room exploration editor state", typeof(RoomExplorationView))]
+    [SwaggerResponse(403, "Hotel outside the actor's scope")]
+    [SwaggerResponse(404, "Room does not exist")]
+    public async Task<IActionResult> GetExploration(int roomId)
+    {
+        var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
+        if (room is null) return NotFound();
+        if (!CanManage(room.HotelId)) return StatusCode(StatusCodes.Status403Forbidden);
+        return Ok(RoomExplorationAssembler.Read(room, AssetExists));
+    }
+
+    [HttpPost("{roomId:int}/exploration/preview")]
+    [AccommodationsAuthorize(UserRoles.Admin, UserRoles.ChainAdmin)]
+    [SwaggerOperation(Summary = "Validate and preview a layout and virtual tour without saving")]
+    [SwaggerResponse(200, "Validated preview", typeof(RoomExplorationView))]
+    [SwaggerResponse(400, "Invalid layout, media or scene graph")]
+    [SwaggerResponse(403, "Hotel outside the actor's scope")]
+    public Task<IActionResult> PreviewExploration(int roomId, [FromBody] UpdateRoomExplorationRequest request) =>
+        PreviewOrSave(roomId, request, false);
+
+    [HttpPut("{roomId:int}/exploration")]
+    [AccommodationsAuthorize(UserRoles.Admin, UserRoles.ChainAdmin)]
+    [SwaggerOperation(Summary = "Save the layout and virtual tour atomically using the current revision")]
+    [SwaggerResponse(200, "Saved configuration", typeof(RoomExplorationView))]
+    [SwaggerResponse(400, "Invalid layout, media or scene graph")]
+    [SwaggerResponse(403, "Hotel outside the actor's scope")]
+    [SwaggerResponse(404, "Room does not exist")]
+    [SwaggerResponse(409, "The room was edited concurrently; reload the current revision")]
+    public Task<IActionResult> PutExploration(int roomId, [FromBody] UpdateRoomExplorationRequest request) =>
+        PreviewOrSave(roomId, request, true);
+
+    private async Task<IActionResult> PreviewOrSave(int roomId, UpdateRoomExplorationRequest request, bool persist)
+    {
+        var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
+        if (room is null) return NotFound();
+        if (!CanManage(room.HotelId)) return StatusCode(StatusCodes.Status403Forbidden);
+        var layoutPreview = RoomLayoutValidator.Validate(request.Layout);
+        if (!layoutPreview.IsValid) return BadRequest(new { errors = layoutPreview.Errors });
+
+        var scene = RoomVrSceneAssembler.ToVrScene(roomId, request.Layout, layoutPreview, request.Configuration);
+        var errors = RoomExplorationValidator.Validate(scene, request.Configuration, AssetExists);
+        if (errors.Count > 0) return BadRequest(new { errors });
+        if (!persist) return Ok(RoomExplorationAssembler.Create(room, request.Layout, request.Configuration, scene, AssetExists));
+
+        try
+        {
+            var saved = await SaveExploration(roomId, request.Revision, request.Layout, request.Configuration);
+            if (saved is null) return NotFound();
+            return Ok(RoomExplorationAssembler.Create(saved, request.Layout, request.Configuration, scene, AssetExists));
+        }
+        catch (RoomExplorationConflictException) { return Conflict(new { message = "Vuelve a cargar la habitación." }); }
+    }
+
+    private bool CanManage(int hotelId) =>
+        HttpContext.Items["CurrentActor"] is CurrentActor actor && actor.CanAccessHotel(hotelId);
+
+    private bool AssetExists(string path) => hosting.WebRootFileProvider.GetFileInfo(path).Exists;
+
+    private Task<BackendAwSmartstay.API.Accommodations.Domain.Model.Aggregates.Room?> SaveExploration(
+        int roomId, int revision, RoomLayoutDto layout, RoomExplorationConfiguration? config) =>
+        roomCommandService.Handle(new UpdateRoomLayoutCommand(roomId, RoomLayoutValidator.Serialize(layout),
+            revision, RoomExplorationValidator.Serialize(config)));
 
     [HttpGet("{roomId:int}/tour")]
     [HttpGet("/tours/room-{roomId:int}/manifest.json")]
@@ -143,56 +219,12 @@ public class RoomsController(
     [SwaggerOperation(Summary = "Get 360 degree virtual tour manifest for a room", OperationId = "GetRoomTour")]
     [SwaggerResponse(StatusCodes.Status200OK, "Virtual tour manifest.", typeof(RoomTourManifest))]
     [SwaggerResponse(StatusCodes.Status404NotFound, "No virtual tour available for this room.")]
-    public async Task<IActionResult> GetRoomTour(int roomId, [FromServices] IWebHostEnvironment hosting)
+    public async Task<IActionResult> GetRoomTour(int roomId)
     {
         var room = await roomQueryService.Handle(new GetRoomByIdQuery(roomId));
-        if (room is null)
-            return NotFound(new { message = $"Room {roomId} was not found." });
-
-        var basePath = room.TourPath?.TrimEnd('/');
-        const string manifestFile = "/manifest.json";
-        if (basePath?.EndsWith(manifestFile, StringComparison.OrdinalIgnoreCase) == true)
-            basePath = basePath[..^manifestFile.Length];
-
-        var missingAssets = basePath?.StartsWith("/tours/", StringComparison.Ordinal) == true &&
-            (!hosting.WebRootFileProvider.GetFileInfo(basePath + "/entry.jpg").Exists ||
-             !hosting.WebRootFileProvider.GetFileInfo(basePath + "/window.jpg").Exists);
-        if (string.IsNullOrWhiteSpace(basePath) || missingAssets)
-        {
-            var layout = RoomLayoutValidator.Deserialize(room.Layout);
-            if (layout is null || !RoomLayoutValidator.Validate(layout).IsValid)
-                return NotFound(new { message = $"No valid layout or panorama is available for room {roomId}." });
-
-            return Ok(RoomTourAssembler.FromScene(RoomVrSceneAssembler.ToVrScene(room)));
-        }
-
-        var manifest = new RoomTourManifest(
-            RoomId: room.Id,
-            StartNodeId: "entry",
-            Nodes: new List<TourNode>
-            {
-                new TourNode(
-                    Id: "entry",
-                    Panorama: $"{basePath}/entry.jpg",
-                    Name: "Entrada",
-                    Links: new List<TourLink>
-                    {
-                        new TourLink("window", 0.0, 0.0)
-                    }
-                ),
-                new TourNode(
-                    Id: "window",
-                    Panorama: $"{basePath}/window.jpg",
-                    Name: "Ventana y Balcón",
-                    Links: new List<TourLink>
-                    {
-                        new TourLink("entry", Math.PI, 0.0)
-                    }
-                )
-            }
-        );
-
-        return Ok(manifest);
+        if (room is null) return NotFound();
+        var tour = RoomExplorationAssembler.Read(room, AssetExists).Tour;
+        return tour is null ? NotFound(new { message = $"No virtual tour available for room {roomId}." }) : Ok(tour);
     }
 
     [HttpGet("{roomId:int}")]

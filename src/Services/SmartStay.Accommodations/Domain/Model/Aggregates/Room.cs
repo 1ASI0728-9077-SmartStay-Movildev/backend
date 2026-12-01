@@ -102,6 +102,16 @@ public partial class Room
     /// </summary>
     public string? Layout { get; private set; }
 
+    public string? Exploration { get; private set; }
+    public int ExplorationRevision { get; private set; }
+
+    public void UpdateExploration(string layout, string? exploration)
+    {
+        Layout = layout;
+        Exploration = exploration;
+        ExplorationRevision++;
+    }
+
     public void SetLayout(string? layout)
     {
         Layout = layout;

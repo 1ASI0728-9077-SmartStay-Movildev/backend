@@ -5,4 +5,4 @@ namespace BackendAwSmartstay.API.Accommodations.Domain.Model.Commands;
 /// </summary>
 /// <param name="RoomId">The room identifier.</param>
 /// <param name="LayoutJson">The serialized room layout.</param>
-public record UpdateRoomLayoutCommand(int RoomId, string LayoutJson);
+public record UpdateRoomLayoutCommand(int RoomId, string LayoutJson, int Revision, string? ExplorationJson);

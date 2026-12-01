@@ -27,6 +27,12 @@ public static class RoomVrSceneAssembler
             throw new InvalidOperationException("El layout guardado no es válido para construir la escena VR.");
         }
 
+        return ToVrScene(room.Id, layout, preview, RoomExplorationValidator.Deserialize(room.Exploration));
+    }
+
+    public static RoomVrSceneResponse ToVrScene(int roomId, RoomLayoutDto layout, RoomLayoutPreviewResult preview,
+        RoomExplorationConfiguration? configuration = null)
+    {
         var width = layout.WidthM;
         var length = layout.LengthM;
         var height = layout.HeightM;
@@ -38,7 +44,7 @@ public static class RoomVrSceneAssembler
         var panels = BuildPanels(area, layout.Floor, preview.BedSummary, preview.GuestCapacity, width, length);
 
         return new RoomVrSceneResponse(
-            RoomId: room.Id,
+            RoomId: roomId,
             Units: "meters",
             Xr: new RoomVrXr(
                 Mode: "immersive-vr",
@@ -54,8 +60,9 @@ public static class RoomVrSceneAssembler
                 WallColor: layout.WallColor),
             Walls: walls,
             Beds: beds,
-            Spawn: spawn,
-            Panels: panels);
+            Spawn: configuration?.Spawn ?? spawn,
+            Panels: panels,
+            Model: configuration?.Model);
     }
 
     private static IReadOnlyList<RoomVrWall> BuildWalls(double width, double length, double height, RoomLayoutDto layout)

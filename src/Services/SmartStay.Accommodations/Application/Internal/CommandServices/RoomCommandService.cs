@@ -44,8 +44,11 @@ public class RoomCommandService(
         var room = await roomRepository.FindByIdAsync(command.RoomId);
         if (room is null) return null;
 
-        room.SetLayout(command.LayoutJson);
-        roomRepository.Update(room);
+        if (room.ExplorationRevision != command.Revision)
+            throw new RoomExplorationConflictException();
+
+        // This aggregate is tracked by RoomRepository. Only changed properties are written.
+        room.UpdateExploration(command.LayoutJson, command.ExplorationJson);
         await unitOfWork.CompleteAsync();
         return room;
     }

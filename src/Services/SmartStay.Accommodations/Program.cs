@@ -93,7 +93,9 @@ app.UseSwaggerUI(c =>
 app.UseCors("AllowAll");
 
 // Archivos estáticos para assets de recorridos virtuales 360
-app.UseStaticFiles();
+var mediaTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+mediaTypes.Mappings[".glb"] = "model/gltf-binary";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = mediaTypes });
 
 // Middleware de verificación de identidad compatible
 app.UseMiddleware<AccommodationsAuthenticationMiddleware>();
