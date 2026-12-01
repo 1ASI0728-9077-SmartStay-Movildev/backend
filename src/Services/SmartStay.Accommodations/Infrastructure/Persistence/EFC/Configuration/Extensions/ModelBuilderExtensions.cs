@@ -97,6 +97,8 @@ public static class ModelBuilderExtensions
         builder.Entity<Room>().Property(r => r.IsBookable).IsRequired().HasDefaultValue(true);
         builder.Entity<Room>().Property(r => r.TourPath).HasMaxLength(500);
         builder.Entity<Room>().Property(r => r.Layout).HasColumnType("json").HasMaxLength(20000);
+        builder.Entity<Room>().Property(r => r.Exploration).HasColumnType("json");
+        builder.Entity<Room>().Property(r => r.ExplorationRevision).HasDefaultValue(0).IsConcurrencyToken();
         
         // Monetary value configuration (Precision, Scale)
         builder.Entity<Room>().Property(r => r.Price)
@@ -167,6 +169,7 @@ public static class ModelBuilderExtensions
             // Rooms for Hotel 1 (Bolivar)
             new {
                 Id = 101,
+                ExplorationRevision = 0,
                 HotelId = 1,
                 RoomTypeId = 1,
                 Price = 85.00m,
@@ -179,6 +182,7 @@ public static class ModelBuilderExtensions
             },
             new {
                 Id = 102,
+                ExplorationRevision = 0,
                 HotelId = 1,
                 RoomTypeId = 2,
                 Price = 150.00m,
@@ -192,6 +196,7 @@ public static class ModelBuilderExtensions
             // Rooms for Hotel 2 (Cusco)
             new {
                 Id = 201,
+                ExplorationRevision = 0,
                 HotelId = 2,
                 RoomTypeId = 3,
                 Price = 320.00m,

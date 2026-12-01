@@ -8,7 +8,8 @@ public sealed record RoomVrSceneResponse(
     IReadOnlyList<RoomVrWall> Walls,
     IReadOnlyList<RoomVrBed> Beds,
     RoomVrSpawn Spawn,
-    IReadOnlyList<RoomVrPanel> Panels);
+    IReadOnlyList<RoomVrPanel> Panels,
+    RoomModelAsset? Model = null);
 
 public sealed record RoomVrXr(
     string Mode,

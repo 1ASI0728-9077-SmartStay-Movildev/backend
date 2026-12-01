@@ -53,17 +53,17 @@ public static class RoomLayoutValidator
         var totalGuests = 0;
         var bedSummary = "Sin camas";
 
-        if (width < Catalog.MinSideM || width > Catalog.MaxSideM)
+        if (!double.IsFinite(width) || width < Catalog.MinSideM || width > Catalog.MaxSideM)
         {
             errors.Add("El ancho debe estar entre 2 m y 12 m.");
         }
 
-        if (length < Catalog.MinSideM || length > Catalog.MaxSideM)
+        if (!double.IsFinite(length) || length < Catalog.MinSideM || length > Catalog.MaxSideM)
         {
             errors.Add("El largo debe estar entre 2 m y 12 m.");
         }
 
-        if (height < Catalog.MinHeightM || height > Catalog.MaxHeightM)
+        if (!double.IsFinite(height) || height < Catalog.MinHeightM || height > Catalog.MaxHeightM)
         {
             errors.Add("La altura debe estar entre 2.2 m y 4.0 m.");
         }
@@ -95,16 +95,16 @@ public static class RoomLayoutValidator
 
             foreach (var bed in layout.Beds)
             {
-                if (!specMap.TryGetValue(bed.Type, out var spec))
+                if (bed is null || string.IsNullOrWhiteSpace(bed.Type) || !specMap.TryGetValue(bed.Type, out var spec))
                 {
-                    errors.Add($"El tipo de cama '{bed.Type}' no está soportado.");
+                    errors.Add($"El tipo de cama '{bed?.Type}' no está soportado.");
                     continue;
                 }
 
                 totalGuests += spec.Guests;
                 bedNames.Add(spec.Label);
 
-                if (Math.Abs(bed.RotationDeg % 90d) > 0.0001)
+                if (!double.IsFinite(bed.RotationDeg) || Math.Abs(bed.RotationDeg % 90d) > 0.0001)
                 {
                     errors.Add($"La cama '{bed.Type}' debe tener una rotación múltiplo de 90°.");
                 }
@@ -114,7 +114,7 @@ public static class RoomLayoutValidator
                 var halfWidth = effectiveWidth / 2d;
                 var halfLength = effectiveLength / 2d;
 
-                if (bed.X - halfWidth < -0.0001 || bed.X + halfWidth > width + 0.0001 ||
+                if (!double.IsFinite(bed.X) || !double.IsFinite(bed.Z) || bed.X - halfWidth < -0.0001 || bed.X + halfWidth > width + 0.0001 ||
                     bed.Z - halfLength < -0.0001 || bed.Z + halfLength > length + 0.0001)
                 {
                     errors.Add($"La cama '{bed.Type}' queda fuera del cuarto.");
@@ -164,10 +164,11 @@ public static class RoomLayoutValidator
             for (var i = 0; i < layout.Windows.Count; i++)
             {
                 var window = layout.Windows[i];
-                ValidateWindow(window, width, length, errors, i);
+                if (window is null) errors.Add($"La ventana {i + 1} no puede ser nula.");
+                else ValidateWindow(window, width, length, errors, i);
             }
 
-            ValidateWindowCollisions(layout.Windows, layout.Door, width, length, errors);
+            ValidateWindowCollisions(layout.Windows.OfType<RoomOpening>().ToArray(), layout.Door, width, length, errors);
         }
 
         var isValid = errors.Count == 0;
@@ -215,12 +216,12 @@ public static class RoomLayoutValidator
             errors.Add("La puerta debe estar en una pared válida (N, S, E o W).");
         }
 
-        if (door.Width < 0.7 || door.Width > 1.2)
+        if (!double.IsFinite(door.Width) || door.Width < 0.7 || door.Width > 1.2)
         {
             errors.Add("La puerta debe tener un ancho entre 0.7 m y 1.2 m.");
         }
 
-        if (door.Offset < 0)
+        if (!double.IsFinite(door.Offset) || door.Offset < 0)
         {
             errors.Add("El offset de la puerta no puede ser negativo.");
         }
@@ -240,12 +241,12 @@ public static class RoomLayoutValidator
             return;
         }
 
-        if (window.Width < 0.4 || window.Width > 3.0)
+        if (!double.IsFinite(window.Width) || window.Width < 0.4 || window.Width > 3.0)
         {
             errors.Add("La ventana debe tener un ancho entre 0.4 m y 3.0 m.");
         }
 
-        if (window.Offset < 0)
+        if (!double.IsFinite(window.Offset) || window.Offset < 0)
         {
             errors.Add($"La ventana {index + 1} tiene un offset negativo.");
         }

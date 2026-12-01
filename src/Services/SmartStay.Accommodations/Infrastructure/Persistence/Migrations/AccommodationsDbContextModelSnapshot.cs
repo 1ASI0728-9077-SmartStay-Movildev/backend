@@ -165,6 +165,17 @@ namespace SmartStay.Accommodations.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_bookable");
 
+                    b.Property<string>("Exploration")
+                        .HasColumnType("json")
+                        .HasColumnName("exploration");
+
+                    b.Property<int>("ExplorationRevision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("exploration_revision")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("Layout")
                         .HasMaxLength(20000)
                         .HasColumnType("json")
@@ -198,6 +209,7 @@ namespace SmartStay.Accommodations.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = 101,
+                            ExplorationRevision = 0,
                             Amenities = "[\"Wifi\",\"TV\"]",
                             Capacity = 1,
                             Currency = "USD",
@@ -210,6 +222,7 @@ namespace SmartStay.Accommodations.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = 102,
+                            ExplorationRevision = 0,
                             Amenities = "[\"Wifi\",\"TV\",\"Minibar\"]",
                             Capacity = 2,
                             Currency = "USD",
@@ -223,6 +236,7 @@ namespace SmartStay.Accommodations.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = 201,
+                            ExplorationRevision = 0,
                             Amenities = "[\"Jacuzzi\",\"Wifi\",\"Desayuno\",\"Chimenea\"]",
                             Capacity = 4,
                             Currency = "USD",

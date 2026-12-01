@@ -7,6 +7,14 @@ public class AccommodationsUnitOfWork(AccommodationsDbContext context) : IAccomm
 {
     public async Task CompleteAsync()
     {
-        await context.SaveChangesAsync();
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException error)
+            when (error.Entries.Any(entry => entry.Entity is BackendAwSmartstay.API.Accommodations.Domain.Model.Aggregates.Room))
+        {
+            throw new BackendAwSmartstay.API.Accommodations.Domain.Model.Commands.RoomExplorationConflictException(error);
+        }
     }
 }
