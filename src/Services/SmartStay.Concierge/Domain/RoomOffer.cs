@@ -15,5 +15,7 @@ public sealed record RoomOffer(
     int Capacity,
     string? TourPath,
     IReadOnlyList<string> Amenities,
-    string RecommendationReason = ""
+    string RecommendationReason = "",
+    double? AreaM2 = null,
+    string? BedSummary = null
 );

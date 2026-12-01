@@ -14,6 +14,54 @@ public class DeepSeekClient(
     private readonly string _apiKey = configuration["DeepSeek:ApiKey"] ?? Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY") ?? string.Empty;
     private readonly string _model = configuration["DeepSeek:Model"] ?? "deepseek-chat";
 
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
+
+    public async Task<JsonObject?> ChatWithToolsAsync(JsonArray messages, JsonArray tools, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(25));
+
+            var payload = new JsonObject
+            {
+                ["model"] = _model,
+                ["thinking"] = new JsonObject { ["type"] = "disabled" },
+                ["messages"] = messages.DeepClone(),
+                ["tools"] = tools.DeepClone(),
+                ["temperature"] = 0.3,
+                ["max_tokens"] = 700,
+                ["stream"] = false
+            };
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+            request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+
+            var response = await httpClient.SendAsync(request, cts.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(cts.Token);
+                logger.LogWarning("DeepSeek agent step failed with status {StatusCode}: {Body}",
+                    response.StatusCode, errorBody.Length > 300 ? errorBody[..300] : errorBody);
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadAsStringAsync(cts.Token);
+            return JsonNode.Parse(responseBody)?["choices"]?[0]?["message"] as JsonObject;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Error during DeepSeek agent step.");
+            return null;
+        }
+    }
+
     public async Task<string> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_apiKey))

@@ -8,4 +8,7 @@ namespace SmartStay.Concierge.Application.Ports;
 public interface ILodgingSearch
 {
     Task<LodgingSearchResult> SearchAsync(StayPreferences request, CancellationToken ct = default);
+
+    /// <summary>Distritos y ciudades que tienen al menos una habitación reservable.</summary>
+    Task<IReadOnlyList<string>> ListDestinationsAsync(CancellationToken ct = default);
 }

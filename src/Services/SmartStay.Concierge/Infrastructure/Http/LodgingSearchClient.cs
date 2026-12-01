@@ -19,6 +19,12 @@ public class LodgingSearchClient(
         {
             // 1. Consultar catálogo de habitaciones en Accommodations
             var searchUri = $"{_accommodationsUrl.TrimEnd('/')}/api/v1/rooms/search?district={Uri.EscapeDataString(request.District)}&guests={request.Guests}";
+            if (request.MaxNightlyPrice is > 0)
+                searchUri += $"&maxPrice={request.MaxNightlyPrice.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            if (request.MinAreaM2 is > 0)
+                searchUri += $"&minArea={request.MinAreaM2.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            if (!string.IsNullOrWhiteSpace(request.BedType))
+                searchUri += $"&bedType={Uri.EscapeDataString(request.BedType.Trim())}";
             List<RoomSearchResult> catalogRooms;
 
             try
@@ -40,6 +46,7 @@ public class LodgingSearchClient(
             // Filtrar estrictamente por la moneda oficial del MVP (USD) y condición de reservable
             var eligibleRooms = catalogRooms
                 .Where(r => r.IsBookable && string.Equals(r.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+                .Where(r => HasAllAmenities(r.Amenities, request.Amenities))
                 .ToList();
 
             if (eligibleRooms.Count == 0)
@@ -86,7 +93,9 @@ public class LodgingSearchClient(
                     Currency: "USD",
                     Capacity: r.Capacity,
                     TourPath: r.TourPath,
-                    Amenities: r.Amenities
+                    Amenities: r.Amenities,
+                    AreaM2: r.AreaM2,
+                    BedSummary: r.BedSummary
                 ))
                 .ToList();
 
@@ -114,7 +123,7 @@ public class LodgingSearchClient(
             var finalOffers = availableRooms
                 .OrderBy(o => o.StayTotal)
                 .ThenBy(o => o.RoomId)
-                .Take(3)
+                .Take(Math.Clamp(request.MaxResults, 1, 10))
                 .ToList();
 
             return new LodgingSearchResult(finalOffers, AvailabilityServiceAvailable: true, BudgetExceeded: false, minAvailableTotal, catalogRooms.Count);
@@ -124,5 +133,36 @@ public class LodgingSearchClient(
             logger.LogError(ex, "Unhandled error during lodging search execution.");
             return new LodgingSearchResult([], AvailabilityServiceAvailable: false, BudgetExceeded: false, 0, 0);
         }
+    }
+
+    public async Task<IReadOnlyList<string>> ListDestinationsAsync(CancellationToken ct = default)
+    {
+        var uri = $"{_accommodationsUrl.TrimEnd('/')}/api/v1/rooms/search";
+        try
+        {
+            var rooms = await httpClient.GetFromJsonAsync<List<RoomSearchResult>>(uri, ct) ?? [];
+            return rooms
+                .SelectMany(r => new[] { r.District, r.City })
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Select(d => d.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to list destinations from Accommodations at {Uri}.", uri);
+            return [];
+        }
+    }
+
+    private static bool HasAllAmenities(IReadOnlyList<string>? roomAmenities, IReadOnlyList<string>? wanted)
+    {
+        if (wanted is null || wanted.Count == 0) return true;
+        var have = roomAmenities ?? [];
+        return wanted
+            .Where(w => !string.IsNullOrWhiteSpace(w))
+            .All(w => have.Any(h => h.Contains(w.Trim(), StringComparison.OrdinalIgnoreCase)
+                                 || w.Trim().Contains(h, StringComparison.OrdinalIgnoreCase)));
     }
 }

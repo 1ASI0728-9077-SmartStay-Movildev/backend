@@ -198,6 +198,7 @@ Rutas propuestas, **a implementar**:
 | Accommodations | `GET /api/v1/rooms/search?district=&guests=` | Catálogo paginado, sin prometer disponibilidad temporal |
 | Bookings | `POST /internal/v1/availability/check` | Fechas + máximo 50 RoomIds; devuelve IDs sin locks en el intervalo |
 | Concierge | `POST /api/v1/concierge/messages` | Mensaje, preferencias confirmadas y contexto limitado |
+| Concierge (agente) | `POST /api/v1/concierge/chat` | Historial `messages[{role, content}]` y `criteria` previos; el agente pregunta lo que falta o llama a `buscar_habitaciones` / `listar_destinos` (tool calling de DeepSeek) y devuelve respuesta, ofertas verificadas, criterios y pasos |
 | Bookings | `GET /api/v1/bookings/mine` | Actor del token, no UserId arbitrario |
 | Accommodations | `GET /api/v1/rooms/{id}/tour` | Manifiesto validado o 404 si no hay recorrido |
 

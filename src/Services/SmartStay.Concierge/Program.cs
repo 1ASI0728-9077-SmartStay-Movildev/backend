@@ -76,7 +76,8 @@ builder.Services.AddHttpClient<ILodgingSearch, LodgingSearchClient>(client =>
 builder.Services.AddHttpClient<IConciergeModel, DeepSeekClient>(client =>
 {
     client.BaseAddress = new Uri("https://api.deepseek.com/");
-    client.Timeout = TimeSpan.FromSeconds(12);
+    // Cada método aplica su propio límite (12 s las llamadas simples, 25 s cada paso del agente).
+    client.Timeout = TimeSpan.FromSeconds(30);
 });
 
 var iamServiceUrl = builder.Configuration["Services:IamUrl"] ?? "http://iam:8080";
@@ -112,6 +113,7 @@ builder.Services.AddHostedService<ConciergePurchaseIntentWorker>();
 
 // Use Case
 builder.Services.AddScoped<RecommendRooms>();
+builder.Services.AddScoped<ConciergeAgent>();
 
 // Health Checks
 builder.Services.AddHealthChecks();
